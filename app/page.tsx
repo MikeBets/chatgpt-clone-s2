@@ -46,7 +46,7 @@ export default function Home() {
         citations: Array.isArray(data.citations) ? data.citations : undefined,
       };
       setMessages((prev) => [...prev, reply]);
-    } catch (err) {
+    } catch {
       setMessages((prev) => [
         ...prev,
         { id: crypto.randomUUID(), role: "assistant", content: "请求失败，请稍后重试。" },

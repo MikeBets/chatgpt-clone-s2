@@ -1,5 +1,9 @@
 import { NextRequest } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import {
+  GoogleGenerativeAI,
+  type EnhancedGenerateContentResponse,
+  type GroundingMetadata,
+} from "@google/generative-ai";
 
 // Basic in-memory rate limiter (best-effort; per-instance only)
 const windowMs = 60_000; // 1 minute
@@ -73,43 +77,48 @@ export async function POST(req: NextRequest) {
             parts: [{ text: content }],
           },
         ],
-        ...(enableSearch ? { tools: [{ googleSearch: {} }] } : {}),
+        // Use Google Search retrieval tool when enabled
+        ...(enableSearch ? { tools: [{ googleSearchRetrieval: {} }] } : {}),
       });
 
       const text = result.response.text();
-      const gm = (result.response as any)?.candidates?.[0]?.groundingMetadata;
-      const primary: string[] = (gm?.citations || [])
-        .map((c: any) => c?.uri || c?.source?.uri)
-        .filter(Boolean);
-      const chunkUris: string[] = (gm?.groundingChunks || [])
-        .map((ch: any) => ch?.web?.uri || ch?.web?.url || ch?.uri || ch?.metadata?.url)
-        .filter(Boolean);
-      const supportUris: string[] = (gm?.groundingSupports || [])
-        .map((s: any) => s?.support?.segments?.[0]?.source?.web?.uri || s?.support?.segments?.[0]?.source?.web?.url)
-        .filter(Boolean);
-      const all = Array.from(new Set<string>([...primary, ...chunkUris, ...supportUris]));
-      return { text, citations: all, grounding: gm } as { text: string; citations: string[]; grounding?: any };
+      const resp: EnhancedGenerateContentResponse = result.response as EnhancedGenerateContentResponse;
+      const firstCandidate = resp.candidates?.[0];
+      const gm: GroundingMetadata | undefined = firstCandidate?.groundingMetadata;
+
+      const citationUris: string[] =
+        firstCandidate?.citationMetadata?.citationSources
+          ?.map((c) => c.uri)
+          .filter((u): u is string => Boolean(u)) ?? [];
+
+      const chunkUris: string[] =
+        gm?.groundingChunks
+          ?.map((ch) => ch.web?.uri)
+          .filter((u): u is string => Boolean(u)) ?? [];
+
+      const all = Array.from(new Set<string>([...citationUris, ...chunkUris]));
+      return { text, citations: all, grounding: gm };
     }
 
     try {
       const { text, citations, grounding } = await generateWith(preferred);
       const dev = process.env.NODE_ENV !== "production";
-      const body: any = { reply: text, model: preferred, citations, search: true, dev };
-      if (dev) body.grounding = grounding;
+      const body = { reply: text, model: preferred, citations, search: true as const, dev, ...(dev && { grounding }) };
       return Response.json(body);
-    } catch (err: any) {
-      const message = String(err?.message ?? err);
-      const isQuota = err?.status === 429 || /Too Many Requests|quota/i.test(message);
+    } catch (err) {
+      type HttpLike = { status?: number; message?: string };
+      const httpErr = err as HttpLike;
+      const message = String(httpErr?.message ?? err);
+      const isQuota = httpErr?.status === 429 || /Too Many Requests|quota/i.test(message);
       if (!isQuota) throw err;
 
       for (const m of fallbacks) {
         try {
           const { text, citations, grounding } = await generateWith(m);
           const dev = process.env.NODE_ENV !== "production";
-          const body: any = { reply: text, model: m, citations, note: `使用备用模型：${m}`, search: true, dev };
-          if (dev) body.grounding = grounding;
+          const body = { reply: text, model: m, citations, note: `使用备用模型：${m}` as const, search: true as const, dev, ...(dev && { grounding }) };
           return Response.json(body);
-        } catch (_) {
+        } catch {
           // try next
         }
       }
@@ -117,8 +126,8 @@ export async function POST(req: NextRequest) {
     }
   } catch (e: unknown) {
     const dev = process.env.NODE_ENV !== "production";
-    const err = e as any;
-    const msg = err?.message || err?.statusText || err?.toString?.() || "服务端处理失败。";
+    const maybe = e as { message?: string; statusText?: string; toString?: () => string };
+    const msg = maybe?.message || maybe?.statusText || (typeof maybe?.toString === "function" ? maybe.toString() : undefined) || "服务端处理失败。";
     const publicMsg = dev ? `错误：${msg}` : "服务暂时不可用，请稍后再试。";
     return Response.json({ reply: publicMsg }, { status: 500 });
   }
