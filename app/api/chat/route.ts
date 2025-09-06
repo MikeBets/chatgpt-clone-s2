@@ -31,13 +31,35 @@ export async function POST(req: NextRequest) {
 
     async function generateWith(modelName: string) {
       const model = genAI.getGenerativeModel({ model: modelName });
-      const result = await model.generateContent(content);
-      return result.response.text();
+      const result = await model.generateContent({
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: content }],
+          },
+        ],
+        tools: [{ googleSearch: {} }],
+      });
+
+      const text = result.response.text();
+      const gm = (result.response as any)?.candidates?.[0]?.groundingMetadata;
+      const primary: string[] = (gm?.citations || [])
+        .map((c: any) => c?.uri || c?.source?.uri)
+        .filter(Boolean);
+      const chunkUris: string[] = (gm?.groundingChunks || [])
+        .map((ch: any) => ch?.web?.uri || ch?.web?.url || ch?.uri || ch?.metadata?.url)
+        .filter(Boolean);
+      const supportUris: string[] = (gm?.groundingSupports || [])
+        .map((s: any) => s?.support?.segments?.[0]?.source?.web?.uri || s?.support?.segments?.[0]?.source?.web?.url)
+        .filter(Boolean);
+      const all = Array.from(new Set<string>([...primary, ...chunkUris, ...supportUris]));
+      return { text, citations: all, grounding: gm } as { text: string; citations: string[]; grounding?: any };
     }
 
     try {
-      const text = await generateWith(preferred);
-      return Response.json({ reply: text, model: preferred });
+      const { text, citations, grounding } = await generateWith(preferred);
+      const dev = process.env.NODE_ENV !== "production";
+      return Response.json({ reply: text, model: preferred, citations, search: true, dev, grounding });
     } catch (err: any) {
       const message = String(err?.message ?? err);
       const isQuota = err?.status === 429 || /Too Many Requests|quota/i.test(message);
@@ -45,8 +67,9 @@ export async function POST(req: NextRequest) {
 
       for (const m of fallbacks) {
         try {
-          const text = await generateWith(m);
-          return Response.json({ reply: text, model: m, note: `使用备用模型：${m}` });
+          const { text, citations, grounding } = await generateWith(m);
+          const dev = process.env.NODE_ENV !== "production";
+          return Response.json({ reply: text, model: m, citations, note: `使用备用模型：${m}` , search: true, dev, grounding });
         } catch (_) {
           // try next
         }

@@ -10,6 +10,7 @@ type Message = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  citations?: string[];
 };
 
 export default function Home() {
@@ -42,6 +43,7 @@ export default function Home() {
         id: crypto.randomUUID(),
         role: "assistant",
         content: data.reply ?? "(No response)",
+        citations: Array.isArray(data.citations) ? data.citations : undefined,
       };
       setMessages((prev) => [...prev, reply]);
     } catch (err) {
@@ -78,6 +80,22 @@ export default function Home() {
                   <span className="text-foreground/80 whitespace-pre-wrap break-words">
                     {m.content}
                   </span>
+                  {m.citations && m.citations.length > 0 && (
+                    <div className="mt-1 text-xs text-muted-foreground space-x-2">
+                      <span>来源:</span>
+                      {m.citations.slice(0, 5).map((href, i) => (
+                        <a
+                          key={href + i}
+                          href={href}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline underline-offset-2 hover:text-foreground"
+                        >
+                          {new URL(href).hostname}
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
