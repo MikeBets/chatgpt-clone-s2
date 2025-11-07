@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const preferred = process.env.GEMINI_MODEL || "gemini-1.5-pro";
+    const preferred = process.env.GEMINI_MODEL || "gemini-flash-latest";
     const fallbacks = [
       "gemini-2.0-flash",
       "gemini-1.5-flash-8b",
@@ -69,7 +69,6 @@ export async function POST(req: NextRequest) {
 
     async function generateWith(modelName: string) {
       const model = genAI.getGenerativeModel({ model: modelName });
-      const enableSearch = String(process.env.ENABLE_SEARCH ?? "true").toLowerCase() === "true";
       const result = await model.generateContent({
         contents: [
           {
@@ -77,8 +76,6 @@ export async function POST(req: NextRequest) {
             parts: [{ text: content }],
           },
         ],
-        // Use Google Search retrieval tool when enabled
-        ...(enableSearch ? { tools: [{ googleSearchRetrieval: {} }] } : {}),
       });
 
       const text = result.response.text();
