@@ -1,119 +1,80 @@
 "use client";
 
 import { useState } from "react";
+import { useChat } from "@ai-sdk/react";
+import { Message } from "@/components/ai-elements/message";
+import {
+  Conversation,
+  ConversationContent,
+  ConversationScrollButton,
+} from "@/components/ai-elements/conversation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
-type Message = {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  citations?: string[];
-};
-
 export default function Home() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "m1",
-      role: "assistant",
-      content:
-        "你好！这是一个已初始化的 Next.js + Tailwind + shadcn/ui 项目。现在可以输入内容来测试 API 接口。",
-    },
-  ]);
+  const { messages, status, sendMessage } = useChat();
   const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
 
-  async function onSend() {
-    const text = input.trim();
-    if (!text) return;
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!input.trim()) return;
+    sendMessage({ text: input });
     setInput("");
-    const userMsg: Message = { id: crypto.randomUUID(), role: "user", content: text };
-    setMessages((prev) => [...prev, userMsg]);
-    setLoading(true);
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: text }),
-      });
-      const data = await res.json();
-      const reply: Message = {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: data.reply ?? "(No response)",
-        citations: Array.isArray(data.citations) ? data.citations : undefined,
-      };
-      setMessages((prev) => [...prev, reply]);
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        { id: crypto.randomUUID(), role: "assistant", content: "请求失败，请稍后重试。" },
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  }
+  };
 
-  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      onSend();
-    }
-  }
+  const isLoading = status !== "ready";
 
   return (
     <div className="min-h-screen w-full flex items-center justify-center p-6">
-      <Card className="w-full max-w-2xl">
+      <Card className="w-full max-w-2xl h-[80vh] flex flex-col">
         <CardHeader>
-          <CardTitle>ChatGPT Clone Starter</CardTitle>
+          <CardTitle>ChatGPT Clone with AI SDK</CardTitle>
         </CardHeader>
-        <CardContent>
-          <ScrollArea className="h-[50vh] pr-4">
-            <div className="space-y-4">
-              {messages.map((m) => (
-                <div key={m.id} className="text-sm">
-                  <span className="font-semibold mr-2">
-                    {m.role === "user" ? "你" : "助手"}
-                  </span>
-                  <span className="text-foreground/80 whitespace-pre-wrap break-words">
-                    {m.content}
-                  </span>
-                  {m.citations && m.citations.length > 0 && (
-                    <div className="mt-1 text-xs text-muted-foreground space-x-2">
-                      <span>来源:</span>
-                      {m.citations.slice(0, 5).map((href, i) => (
-                        <a
-                          key={href + i}
-                          href={href}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline underline-offset-2 hover:text-foreground"
-                        >
-                          {new URL(href).hostname}
-                        </a>
-                      ))}
-                    </div>
-                  )}
+        <CardContent className="flex-1 flex flex-col min-h-0">
+          <Conversation className="flex-1">
+            <ConversationContent>
+              {messages.length === 0 ? (
+                <div className="flex items-center justify-center h-full text-center text-muted-foreground">
+                  <div>
+                    <h3 className="font-medium mb-2">欢迎使用 AI 聊天</h3>
+                    <p className="text-sm">输入消息开始对话</p>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </ScrollArea>
-          <div className="mt-4 flex gap-2">
+              ) : (
+                messages.map((message) => (
+                  <Message
+                    key={message.id}
+                    from={message.role === "user" ? "user" : "assistant"}
+                  >
+                    {message.parts.map((part, index) => {
+                      if (part.type === "text") {
+                        return <span key={index}>{part.text}</span>;
+                      }
+                      return null;
+                    })}
+                  </Message>
+                ))
+              )}
+            </ConversationContent>
+            <ConversationScrollButton />
+          </Conversation>
+
+          <form onSubmit={handleSubmit} className="mt-4 flex gap-2">
             <Input
               placeholder="输入你的问题..."
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={onKeyDown}
-              disabled={loading}
+              disabled={isLoading}
+              className="flex-1"
             />
-            <Button onClick={onSend} disabled={loading}>
-              {loading ? "发送中" : "发送"}
+            <Button type="submit" disabled={isLoading || !input.trim()}>
+              {isLoading ? "发送中" : "发送"}
             </Button>
-          </div>
+          </form>
+
           <p className="mt-3 text-xs text-muted-foreground">
-            提示：要对接真实大模型，请设置环境变量并在 <code className="px-1 py-0.5 rounded bg-muted">app/api/chat/route.ts</code> 内接入 OpenAI / DeepSeek / 其他提供商。
+            使用 Vercel AI SDK + Google Gemini 提供支持
           </p>
         </CardContent>
       </Card>
